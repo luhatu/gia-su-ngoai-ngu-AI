@@ -1,0 +1,6 @@
+{
+  "name": "Gia sư ngoại ngữ AI",
+  "description": "Trang thử nghiệm giọng nói trực tiếp Gemini Live API cho Gia sư ngoại ngữ AI dành cho người lớn trong gia đình.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

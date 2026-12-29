@@ -1,0 +1,19 @@
+{
+  "name": "Gia sư ngoại ngữ AI",
+  "short_name": "Gia sư AI",
+  "description": "Luyện nói tiếng Anh trực tiếp qua giọng nói thời gian thực cho người lớn trong gia đình.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f766e",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
