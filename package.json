@@ -7,6 +7,6 @@
     "dev": "node -e \"import('node:http').then(async({default:http})=>{const fs=await import('node:fs');const path=await import('node:path');const root=process.cwd();const m={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'application/javascript; charset=utf-8','.mjs':'application/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon'};http.createServer((req,res)=>{const clean=(req.url||'/').split('?')[0];const rel=clean==='/'?'/index.html':clean;const fp=path.resolve(root,'.'+rel);if(!fp.startsWith(root+path.sep)&&fp!==root){res.writeHead(403);res.end('Forbidden');return;}fs.readFile(fp,(err,data)=>{if(err){res.writeHead(404);res.end('Not found');return;}res.writeHead(200,{'Content-Type':m[path.extname(fp)]||'application/octet-stream'});res.end(data);});}).listen(Number(process.env.PORT)||3000,'0.0.0.0',()=>console.log('Static server ready on port '+(process.env.PORT||3000)));})\"",
     "start": "npm run dev",
     "build": "node -e \"console.log('Static site ready (no build step required)')\"",
-    "lint": "node --check app.js && node --check audio.js && node --check pcm-capture-worklet.js"
+    "lint": "node --check app.js && node --check audio.js && node --check pcm-capture-worklet.js && node --check tutor-prompt.js"
   }
 }

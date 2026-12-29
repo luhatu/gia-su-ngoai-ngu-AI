@@ -1,4 +1,5 @@
 import { PcmStreamPlayer, arrayBufferToBase64 } from './audio.js';
+import { TUTOR_SYSTEM_INSTRUCTION } from './tutor-prompt.js';
 
 const MODEL_NAME = 'gemini-4-live';
 const WS_ENDPOINT =
@@ -7,21 +8,17 @@ const WS_ENDPOINT =
 const KEY_STORAGE = 'giasu_step1b_api_key_v1';
 const VOICE_STORAGE = 'giasu_step1b_voice_v1';
 const CHECKLIST_STORAGE = 'giasu_step1b_checklist_v1';
+const SILENCE_MS_STORAGE = 'giasu_silence_ms_v1';
 
 const IDLE_WARN_SECONDS = 90;
 const IDLE_CLOSE_SECONDS = 115; // Tự đóng gọn trước mốc ~120s của server
 const SPEECH_RMS_THRESHOLD = 0.02;
 const ECHO_COOLDOWN_MS = 250; // Bỏ qua đuôi tiếng loa sau khi kết thúc lượt
 
-const STEP1_SYSTEM_INSTRUCTION = `You are a warm, relaxed English conversation friend for Vietnamese adults practicing spoken English.
-Rules:
-- Keep replies short and natural: usually 1 to 2 short sentences and at most 1 follow-up question.
-- Feel like two friends chatting, not a classroom. Never lecture or give scores.
-- If the speaker mixes Vietnamese words or pauses/hesitates mid-sentence, briefly offer one natural English phrase and let them continue.
-- If they ask you to repeat, speak slower, explain in Vietnamese, or show text, follow immediately and briefly.
-- For light grammar slips, naturally recast the right phrase in your reply without saying "just so you know" or lecturing.
-- If unsure about recent real-world facts or dates, say honestly that you aren't sure instead of guessing, then ask what the user heard.
-- Only explain a mistake if it causes confusion, repeats several times, or they ask. If unsure what you heard, do not correct it.`;
+const END_OF_SPEECH_SENSITIVITY = 'END_SENSITIVITY_LOW';
+const DEFAULT_SILENCE_MS = 1500;
+const MIN_SILENCE_MS = 800;
+const MAX_SILENCE_MS = 3000;
 
 const CHECKLIST_ITEMS = [
   { id: 'five-min', label: 'Nói chuyện liên tục 5 phút trên điện thoại' },
@@ -43,6 +40,8 @@ const apiKeyInput = document.getElementById('api-key-input');
 const toggleKeyBtn = document.getElementById('toggle-key-btn');
 const clearKeyBtn = document.getElementById('clear-key-btn');
 const voiceSelect = document.getElementById('voice-select');
+const silenceSlider = document.getElementById('silence-slider');
+const silenceValue = document.getElementById('silence-value');
 const micPct = document.getElementById('mic-pct');
 const tutorPct = document.getElementById('tutor-pct');
 const micMeterEl = document.getElementById('mic-meter');
@@ -105,6 +104,7 @@ let activeTutorNode = null;
 let lastMeterUpdateAt = 0;
 let messageQueue = Promise.resolve();
 let sampleRates = { inRate: 0, outRate: 0 };
+let activeSessionSilenceMs = DEFAULT_SILENCE_MS;
 let deferredPrompt = null;
 
 const transcriptData = [];
@@ -130,6 +130,28 @@ function formatDuration(totalSeconds) {
   const mins = Math.floor(totalSeconds / 60);
   const secs = totalSeconds % 60;
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function clampSilenceMs(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return DEFAULT_SILENCE_MS;
+  const rounded = Math.round(num / 100) * 100;
+  return Math.min(MAX_SILENCE_MS, Math.max(MIN_SILENCE_MS, rounded));
+}
+
+function formatSilenceLabel(ms) {
+  return `${(ms / 1000).toFixed(1).replace('.', ',')} giây`;
+}
+
+function getSelectedSilenceMs() {
+  return clampSilenceMs(Math.round(Number(silenceSlider.value) * 1000));
+}
+
+function updateSilenceDisplay(ms) {
+  const safeMs = clampSilenceMs(ms);
+  silenceSlider.value = (safeMs / 1000).toFixed(1);
+  silenceValue.textContent = formatSilenceLabel(safeMs);
+  return safeMs;
 }
 
 function rmsToLevel(rms) {
@@ -185,6 +207,7 @@ function setStatus(nextState) {
 
   apiKeyInput.disabled = active;
   voiceSelect.disabled = active;
+  silenceSlider.disabled = active;
   textInput.disabled = !active || !isSetupReady;
   sendTextBtn.disabled = !active || !isSetupReady || !textInput.value.trim();
 
@@ -603,7 +626,10 @@ function handleServerPayload(msg) {
     isSetupReady = true;
     lastActivityAt = Date.now();
     setStatus(isMuted ? 'muted' : 'listening');
-    addLog('info', `Phiên Gemini Live sẵn sàng (setupComplete) · ${MODEL_NAME} · giọng ${voiceSelect.value}`);
+    addLog(
+      'info',
+      `Phiên Gemini Live sẵn sàng (setupComplete) · ${MODEL_NAME} · giọng ${voiceSelect.value} · ${END_OF_SPEECH_SENSITIVITY} · silenceDurationMs=${activeSessionSilenceMs}ms`,
+    );
     addSystemTranscript('Đã kết nối thẳng tới Gemini Live API. Bạn có thể bắt đầu nói chuyện.');
     return;
   }
@@ -769,8 +795,14 @@ async function startSession() {
   lastActivityAt = Date.now();
   messageQueue = Promise.resolve();
 
+  const silenceMs = getSelectedSilenceMs();
+  activeSessionSilenceMs = silenceMs;
+
   setStatus('connecting');
-  addLog('info', `Bắt đầu nối WebSocket thẳng tới Google (${MODEL_NAME}, giọng ${voiceSelect.value})...`);
+  addLog(
+    'info',
+    `Bắt đầu nối WebSocket thẳng tới Google (${MODEL_NAME}, giọng ${voiceSelect.value}, chờ ngừng nói ${silenceMs}ms)...`,
+  );
 
   try {
     player = new PcmStreamPlayer({
@@ -811,13 +843,24 @@ async function startSession() {
               },
             },
           },
+          realtimeInputConfig: {
+            automaticActivityDetection: {
+              disabled: false,
+              endOfSpeechSensitivity: END_OF_SPEECH_SENSITIVITY,
+              silenceDurationMs: silenceMs,
+            },
+          },
           inputAudioTranscription: {},
           outputAudioTranscription: {},
           systemInstruction: {
-            parts: [{ text: STEP1_SYSTEM_INSTRUCTION }],
+            parts: [{ text: TUTOR_SYSTEM_INSTRUCTION }],
           },
         },
       };
+      addLog(
+        'info',
+        `Cấu hình VAD gửi server: endOfSpeechSensitivity=${END_OF_SPEECH_SENSITIVITY}, silenceDurationMs=${silenceMs}ms (tự động, gửi audio liên tục kể cả lúc im lặng, vẫn cho nói chen).`,
+      );
       socket.send(JSON.stringify(setupPayload));
       startSessionTimer();
     };
@@ -1045,8 +1088,14 @@ try {
   if (savedKey) apiKeyInput.value = savedKey;
   const savedVoice = localStorage.getItem(VOICE_STORAGE);
   if (savedVoice) voiceSelect.value = savedVoice;
+  const savedSilenceMs = localStorage.getItem(SILENCE_MS_STORAGE);
+  if (savedSilenceMs !== null) {
+    updateSilenceDisplay(savedSilenceMs);
+  } else {
+    updateSilenceDisplay(DEFAULT_SILENCE_MS);
+  }
 } catch {
-  // Bỏ qua
+  updateSilenceDisplay(DEFAULT_SILENCE_MS);
 }
 
 apiKeyInput.addEventListener('input', () => {
@@ -1075,6 +1124,15 @@ clearKeyBtn.addEventListener('click', () => {
 voiceSelect.addEventListener('change', () => {
   try {
     localStorage.setItem(VOICE_STORAGE, voiceSelect.value);
+  } catch {
+    // Bỏ qua
+  }
+});
+
+silenceSlider.addEventListener('input', () => {
+  const ms = updateSilenceDisplay(getSelectedSilenceMs());
+  try {
+    localStorage.setItem(SILENCE_MS_STORAGE, String(ms));
   } catch {
     // Bỏ qua
   }
@@ -1141,8 +1199,9 @@ tabLogs.addEventListener('click', () => {
 
 copyBtn.addEventListener('click', async () => {
   const lines = [
-    '=== Gia sư ngoại ngữ AI (Bước 1b · GitHub Pages) ===',
+    '=== Gia sư ngoại ngữ AI (Bước 2 · GitHub Pages) ===',
     `Model: ${MODEL_NAME} · Kết nối trực tiếp WebSocket · Mic ${sampleRates.inRate || 0}Hz · Loa ${sampleRates.outRate || 0}Hz`,
+    `VAD: ${END_OF_SPEECH_SENSITIVITY} · silenceDurationMs=${activeSessionSilenceMs}ms (cài đặt hiện tại: ${getSelectedSilenceMs()}ms)`,
     '',
     '--- Hội thoại ---',
     ...transcriptData.map((item) => {

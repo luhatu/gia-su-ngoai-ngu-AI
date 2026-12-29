@@ -30,7 +30,7 @@
     <main class="container">
       <div class="intro-row">
         <p class="subtitle">
-          Bước 1b · Bản tĩnh nối WebSocket thẳng tới Gemini Live API (GitHub Pages)
+          Bước 2 · Bản tĩnh nối WebSocket thẳng tới Gemini Live API (GitHub Pages)
         </p>
         <p class="spec-line">gemini-4-live · 16kHz vào / 24kHz ra · v1beta</p>
       </div>
@@ -67,6 +67,27 @@
               <option value="Charon">Charon (điềm tĩnh)</option>
               <option value="Fenrir">Fenrir (mạnh mẽ)</option>
             </select>
+
+            <div class="field-gap">
+              <div class="slider-head">
+                <label class="field-label" for="silence-slider">Thời gian chờ khi tôi ngừng nói</label>
+                <span id="silence-value" class="mono slider-value">1,5 giây</span>
+              </div>
+              <input
+                id="silence-slider"
+                type="range"
+                min="0.8"
+                max="3"
+                step="0.1"
+                value="1.5"
+                class="range-input"
+              />
+              <div class="slider-bounds mono muted">
+                <span>0,8 giây</span>
+                <span>Áp dụng từ phiên sau</span>
+                <span>3,0 giây</span>
+              </div>
+            </div>
 
             <div class="meters">
               <div class="meter-group">
