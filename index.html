@@ -4,27 +4,206 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Gia sư ngoại ngữ AI</title>
-    <meta name="description" content="Trang thử nghiệm giọng nói trực tiếp Gemini Live API cho Gia sư ngoại ngữ AI dành cho người lớn trong gia đình." />
-    <meta property="og:title" content="Gia sư ngoại ngữ AI" />
-    <meta property="og:description" content="Trang thử nghiệm giọng nói trực tiếp Gemini Live API cho Gia sư ngoại ngữ AI dành cho người lớn trong gia đình." />
-    <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="description"
+      content="Bản tĩnh thử nghiệm giọng nói trực tiếp Gemini Live API cho Gia sư ngoại ngữ AI (GitHub Pages)."
+    />
     <meta name="theme-color" content="#0f766e" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Gia sư AI" />
-    <link rel="manifest" href="/manifest.json" />
-    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <link rel="apple-touch-icon" href="/icon.svg" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="apple-touch-icon" href="./icon.svg" />
+    <link rel="stylesheet" href="./styles.css" />
   </head>
-  <body class="bg-slate-50 text-slate-900 antialiased">
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <h1 class="brand">Gia sư ngoại ngữ AI</h1>
+        <button type="button" id="install-btn" class="btn-secondary btn-compact">
+          Thêm vào MH chính
+        </button>
+      </div>
+    </header>
+
+    <main class="container">
+      <div class="intro-row">
+        <p class="subtitle">
+          Bước 1b · Bản tĩnh nối WebSocket thẳng tới Gemini Live API (GitHub Pages)
+        </p>
+        <p class="spec-line">gemini-4-live · 16kHz vào / 24kHz ra · v1beta</p>
+      </div>
+
+      <div class="grid">
+        <div class="col-left">
+          <section class="card">
+            <h2 class="card-title">Khóa API & giọng đọc</h2>
+
+            <label class="field-label" for="api-key-input">Gemini API key (chỉ lưu trên máy này)</label>
+            <div class="key-row">
+              <input
+                id="api-key-input"
+                type="password"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="Dán AIza... vào đây"
+                class="text-input"
+              />
+              <button type="button" id="toggle-key-btn" class="btn-secondary btn-square" aria-label="Hiện hoặc ẩn khóa API">
+                Hiện
+              </button>
+              <button type="button" id="clear-key-btn" class="btn-secondary btn-square" aria-label="Xóa khóa API">
+                Xóa
+              </button>
+            </div>
+
+            <label class="field-label field-gap" for="voice-select">Giọng đọc của Tutor</label>
+            <select id="voice-select" class="text-input">
+              <option value="Zephyr">Zephyr (ấm, tự nhiên)</option>
+              <option value="Puck">Puck (nhẹ nhàng)</option>
+              <option value="Kore">Kore (rõ ràng)</option>
+              <option value="Aoede">Aoede (trầm ấm)</option>
+              <option value="Charon">Charon (điềm tĩnh)</option>
+              <option value="Fenrir">Fenrir (mạnh mẽ)</option>
+            </select>
+
+            <div class="meters">
+              <div class="meter-group">
+                <div class="meter-head">
+                  <span>Mic của bạn</span>
+                  <span id="mic-pct" class="mono muted">0%</span>
+                </div>
+                <div id="mic-meter" class="meter-bars" aria-hidden="true"></div>
+              </div>
+              <div class="meter-group">
+                <div class="meter-head">
+                  <span>Giọng Tutor</span>
+                  <span id="tutor-pct" class="mono muted">0%</span>
+                </div>
+                <div id="tutor-meter" class="meter-bars" aria-hidden="true"></div>
+              </div>
+            </div>
+
+            <div id="error-box" class="alert alert-error hidden" role="alert">
+              <p id="error-message" class="alert-title"></p>
+              <p id="error-code" class="alert-meta mono"></p>
+            </div>
+
+            <div id="idle-box" class="alert alert-warn hidden">
+              <p id="idle-message"></p>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head-row">
+              <h2 class="card-title">Danh sách thử nghiệm Bước 1</h2>
+              <span id="checklist-count" class="mono muted small">0/8</span>
+            </div>
+            <ul id="checklist" class="checklist"></ul>
+          </section>
+
+          <section class="note-block">
+            <h3>Rủi ro bảo mật & quyền riêng tư</h3>
+            <p>
+              Bản tĩnh này lưu khóa API trong <strong>localStorage</strong> và nối WebSocket thẳng tới Google — bất kỳ ai dùng chung máy, mở DevTools, hoặc nếu trang có mã độc đều có thể đọc khóa đó. Chỉ nên dùng khóa gói miễn phí trong phạm vi gia đình, không ghi khóa vào code hay đẩy lên GitHub. Sau khi cả nhà dùng ổn, Bước 6 sẽ chuyển sang Cloudflare Worker cấp ephemeral token cho endpoint <span class="mono">BidiGenerateContentConstrained</span>.
+            </p>
+            <p>
+              Ở gói miễn phí của Gemini API, dữ liệu và luồng âm thanh có thể được xem xét ẩn danh. Chỉ người lớn dùng và tránh nói thông tin nhạy cảm (mật khẩu, tài chính, sức khỏe, địa chỉ).
+            </p>
+          </section>
+        </div>
+
+        <section class="card card-panel">
+          <div class="panel-header">
+            <div class="tabs" role="tablist">
+              <button type="button" id="tab-transcript" class="tab active" role="tab" aria-selected="true">
+                Hội thoại
+              </button>
+              <button type="button" id="tab-logs" class="tab" role="tab" aria-selected="false">
+                Nhật ký kỹ thuật
+              </button>
+            </div>
+            <div class="panel-actions">
+              <button type="button" id="copy-btn" class="btn-ghost" disabled>Chép log</button>
+              <button type="button" id="clear-logs-btn" class="btn-ghost" disabled>Xóa</button>
+            </div>
+          </div>
+
+          <div id="transcript-view" class="panel-body">
+            <div id="transcript-empty" class="empty-state">
+              <p class="empty-title">Chưa có hội thoại nào</p>
+              <p class="empty-desc">
+                Dán Gemini API key rồi bấm <strong>Bắt đầu</strong> ở thanh phía dưới. Nói một câu ngắn, thử ngắt lời, trộn Anh–Việt hoặc cố ý nuốt âm cuối để kiểm chứng.
+              </p>
+            </div>
+            <div id="transcript-list" class="transcript-list"></div>
+          </div>
+
+          <form id="text-form" class="text-form">
+            <input
+              id="text-input"
+              type="text"
+              placeholder="Bấm Bắt đầu để nói hoặc gõ thử..."
+              class="text-input"
+              disabled
+            />
+            <button type="submit" id="send-text-btn" class="btn-primary btn-send" disabled aria-label="Gửi câu thử">
+              Gửi
+            </button>
+          </form>
+
+          <div id="logs-view" class="panel-body logs-body hidden">
+            <div id="logs-empty" class="empty-state">
+              <p class="empty-desc">Chưa có sự kiện kỹ thuật nào.</p>
+            </div>
+            <div id="logs-list" class="logs-list mono"></div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Fixed bottom control bar so Start / Stop / Mute never scroll out of reach -->
+    <footer class="control-bar" aria-label="Điều khiển phiên nói chuyện">
+      <div class="control-bar-inner">
+        <div class="status-pill-plain">
+          <span id="status-dot" class="status-dot dot-idle" aria-hidden="true"></span>
+          <span id="status-label" class="status-label">Sẵn sàng</span>
+          <span id="duration-label" class="mono duration-label">00:00</span>
+        </div>
+
+        <div class="control-buttons">
+          <button type="button" id="start-stop-btn" class="btn-primary btn-control">
+            Bắt đầu
+          </button>
+          <button type="button" id="mute-btn" class="btn-secondary btn-control hidden">
+            Tắt mic
+          </button>
+        </div>
+      </div>
+    </footer>
+
+    <!-- Add to Home Screen modal -->
+    <div id="install-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="install-title">
+      <div class="modal-card">
+        <div class="modal-handle" aria-hidden="true"></div>
+        <div class="modal-head">
+          <div>
+            <h2 id="install-title" class="card-title">Thêm vào màn hình chính</h2>
+            <p class="muted small">Mở như ứng dụng riêng trên điện thoại</p>
+          </div>
+          <button type="button" id="close-modal-btn" class="btn-ghost" aria-label="Đóng">Đóng</button>
+        </div>
+        <div id="install-modal-body" class="modal-body"></div>
+        <button type="button" id="install-native-btn" class="btn-primary btn-full hidden">
+          Cài đặt ngay
+        </button>
+        <button type="button" id="install-ok-btn" class="btn-secondary btn-full">
+          Đã hiểu
+        </button>
+      </div>
+    </div>
+
+    <script type="module" src="./app.js"></script>
   </body>
 </html>

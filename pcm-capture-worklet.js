@@ -2,7 +2,7 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
     this.targetRate = 16000;
-    this.chunkSize = 1600; // ~100ms at 16kHz
+    this.chunkSize = 1600; // ~100ms ở 16kHz
     this.outBuffer = new Int16Array(this.chunkSize);
     this.outIndex = 0;
     this.resamplePos = 0;
@@ -40,8 +40,7 @@ class PcmCaptureProcessor extends AudioWorkletProcessor {
         const frac = this.resamplePos - idx;
         const s0 = channel[idx];
         const s1 = idx + 1 < channel.length ? channel[idx + 1] : s0;
-        const interpolated = s0 + (s1 - s0) * frac;
-        this.pushSample(interpolated);
+        this.pushSample(s0 + (s1 - s0) * frac);
         this.resamplePos += ratio;
       }
       this.resamplePos -= channel.length;
