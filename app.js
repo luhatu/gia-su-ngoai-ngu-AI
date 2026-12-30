@@ -1,5 +1,9 @@
 import { PcmStreamPlayer, arrayBufferToBase64 } from './audio.js';
-import { buildTutorSystemInstruction, buildOpeningPrompt } from './tutor-prompt.js';
+import {
+  buildTutorSystemInstruction,
+  buildOpeningPrompt,
+  buildPauseNudgePrompt,
+} from './tutor-prompt.js';
 
 const MODEL_NAME = 'gemini-4-live';
 const WS_ENDPOINT =
@@ -10,9 +14,14 @@ const VOICE_STORAGE = 'giasu_step1b_voice_v1';
 const CHECKLIST_STORAGE = 'giasu_step1b_checklist_v1';
 const SILENCE_MS_STORAGE = 'giasu_silence_ms_v1';
 const LEVEL_STORAGE = 'giasu_level_v1';
+const AUTO_NUDGE_STORAGE = 'giasu_auto_nudge_v1';
 
 const IDLE_WARN_SECONDS = 90;
 const IDLE_CLOSE_SECONDS = 115; // Tự đóng gọn trước mốc ~120s của server
+const PAUSE_NUDGE_FIRST_SEC = 10;
+const PAUSE_NUDGE_SECOND_SEC = 18;
+const MAX_AUTO_NUDGES = 2;
+const NUDGE_IN_FLIGHT_TIMEOUT_MS = 15000;
 const SPEECH_RMS_THRESHOLD = 0.02;
 const ECHO_COOLDOWN_MS = 250; // Bỏ qua đuôi tiếng loa sau khi kết thúc lượt
 
@@ -44,6 +53,7 @@ const voiceSelect = document.getElementById('voice-select');
 const levelSelect = document.getElementById('level-select');
 const silenceSlider = document.getElementById('silence-slider');
 const silenceValue = document.getElementById('silence-value');
+const autoNudgeToggle = document.getElementById('auto-nudge-toggle');
 const micPct = document.getElementById('mic-pct');
 const tutorPct = document.getElementById('tutor-pct');
 const micMeterEl = document.getElementById('mic-meter');
@@ -112,6 +122,11 @@ let messageQueue = Promise.resolve();
 let sampleRates = { inRate: 0, outRate: 0 };
 let activeSessionSilenceMs = DEFAULT_SILENCE_MS;
 let activeSessionLevel = 'auto';
+let hasTutorFinishedTurn = false;
+let autoNudgeCount = 0;
+let nudgeInFlight = false;
+let nudgeSentAt = 0;
+let lastNudgeWaitBaseAt = 0;
 let deferredPrompt = null;
 
 const transcriptData = [];
@@ -425,11 +440,45 @@ function startSessionTimer() {
 
     if (player && player.isPlaying) {
       lastActivityAt = Date.now();
+      lastNudgeWaitBaseAt = Date.now();
       idleBox.classList.add('hidden');
       return;
     }
 
-    const idleSec = Math.floor((Date.now() - lastActivityAt) / 1000);
+    const nowMs = Date.now();
+    if (nudgeInFlight && nowMs - nudgeSentAt > NUDGE_IN_FLIGHT_TIMEOUT_MS) {
+      nudgeInFlight = false;
+      lastNudgeWaitBaseAt = nowMs;
+    }
+
+    if (
+      autoNudgeToggle.checked &&
+      hasTutorFinishedTurn &&
+      !isMuted &&
+      isSetupReady &&
+      ws &&
+      ws.readyState === WebSocket.OPEN &&
+      !tutorTurnActive &&
+      !nudgeInFlight &&
+      autoNudgeCount < MAX_AUTO_NUDGES
+    ) {
+      const waitSec = autoNudgeCount === 0 ? PAUSE_NUDGE_FIRST_SEC : PAUSE_NUDGE_SECOND_SEC;
+      const silentSec = (nowMs - lastNudgeWaitBaseAt) / 1000;
+      if (silentSec >= waitSec) {
+        autoNudgeCount += 1;
+        nudgeInFlight = true;
+        nudgeSentAt = nowMs;
+        lastActivityAt = nowMs;
+        const nudgePrompt = buildPauseNudgePrompt(autoNudgeCount);
+        ws.send(JSON.stringify({ realtimeInput: { text: nudgePrompt } }));
+        addLog(
+          'info',
+          `Im lặng ${Math.floor(silentSec)}s — Tutor chủ động bắt chuyện tiếp (lần ${autoNudgeCount}/${MAX_AUTO_NUDGES}).`,
+        );
+      }
+    }
+
+    const idleSec = Math.floor((nowMs - lastActivityAt) / 1000);
     if (idleSec >= IDLE_WARN_SECONDS) {
       const remain = Math.max(0, IDLE_CLOSE_SECONDS - idleSec);
       idleMessage.textContent = `Không có hoạt động trong ${idleSec} giây. Kết nối sẽ tự đóng gọn sau ${remain}s để tránh server ngắt đột ngột.`;
@@ -595,6 +644,9 @@ async function setupCapture() {
       const pastEchoCooldown = nowMs - lastTutorEndedAt > ECHO_COOLDOWN_MS;
       if (!tutorTurnActive && !(player && player.isPlaying) && pastEchoCooldown) {
         userLastSpokeAt = nowMs;
+        lastNudgeWaitBaseAt = nowMs;
+        autoNudgeCount = 0;
+        nudgeInFlight = false;
       }
     }
 
@@ -665,6 +717,9 @@ function handleServerPayload(msg) {
 
   const inputTrans = content.inputTranscription || content.input_transcription;
   if (inputTrans && inputTrans.text) {
+    autoNudgeCount = 0;
+    nudgeInFlight = false;
+    lastNudgeWaitBaseAt = Date.now();
     appendUserTranscript(inputTrans.text);
   }
 
@@ -715,7 +770,10 @@ function handleServerPayload(msg) {
     tutorTurnActive = false;
     latencyLoggedForTurn = false;
     currentTurnLatencyMs = null;
-    lastTutorEndedAt = Date.now();
+    nudgeInFlight = false;
+    const nowMs = Date.now();
+    lastTutorEndedAt = nowMs;
+    lastNudgeWaitBaseAt = nowMs;
     addLog(
       'warn',
       `Server báo interrupted (ngắt lời) · đã dừng và xóa ${stoppedChunks} mảnh audio đang chờ.`,
@@ -730,7 +788,11 @@ function handleServerPayload(msg) {
     tutorTurnActive = false;
     latencyLoggedForTurn = false;
     userLastSpokeAt = null;
-    lastTutorEndedAt = Date.now();
+    hasTutorFinishedTurn = true;
+    nudgeInFlight = false;
+    const nowMs = Date.now();
+    lastTutorEndedAt = nowMs;
+    lastNudgeWaitBaseAt = nowMs;
   }
 }
 
@@ -771,6 +833,11 @@ async function stopSession(options = {}) {
   tutorTurnActive = false;
   latencyLoggedForTurn = false;
   lastTutorEndedAt = 0;
+  hasTutorFinishedTurn = false;
+  autoNudgeCount = 0;
+  nudgeInFlight = false;
+  nudgeSentAt = 0;
+  lastNudgeWaitBaseAt = 0;
 
   if (options.keepError) {
     setStatus('error');
@@ -811,6 +878,11 @@ async function startSession() {
   latencyLoggedForTurn = false;
   currentTurnLatencyMs = null;
   lastTutorEndedAt = 0;
+  hasTutorFinishedTurn = false;
+  autoNudgeCount = 0;
+  nudgeInFlight = false;
+  nudgeSentAt = 0;
+  lastNudgeWaitBaseAt = Date.now();
   lastActivityAt = Date.now();
   messageQueue = Promise.resolve();
 
@@ -822,7 +894,7 @@ async function startSession() {
   setStatus('connecting');
   addLog(
     'info',
-    `Bắt đầu nối WebSocket thẳng tới Google (${MODEL_NAME}, giọng ${voiceSelect.value}, trình độ=${level}, chờ ngừng nói ${silenceMs}ms)...`,
+    `Bắt đầu nối WebSocket thẳng tới Google (${MODEL_NAME}, giọng ${voiceSelect.value}, trình độ=${level}, chờ ngừng nói ${silenceMs}ms, tự bắt chuyện=${autoNudgeToggle.checked ? 'bật' : 'tắt'})...`,
   );
 
   try {
@@ -833,7 +905,9 @@ async function startSession() {
         }
       },
       onIdle: () => {
-        lastTutorEndedAt = Date.now();
+        const nowMs = Date.now();
+        lastTutorEndedAt = nowMs;
+        lastNudgeWaitBaseAt = nowMs;
         if (connState === 'speaking') {
           setStatus(isMuted ? 'muted' : 'listening');
         }
@@ -953,7 +1027,11 @@ function toggleMute() {
   } else {
     muteBtn.textContent = 'Tắt mic';
     muteBtn.classList.remove('is-muted');
-    lastActivityAt = Date.now();
+    const nowMs = Date.now();
+    lastActivityAt = nowMs;
+    lastNudgeWaitBaseAt = nowMs;
+    autoNudgeCount = 0;
+    nudgeInFlight = false;
     idleBox.classList.add('hidden');
     if (connState !== 'speaking') setStatus('listening');
     addLog('info', 'Đã bật lại mic.');
@@ -1119,6 +1197,10 @@ try {
   } else {
     updateSilenceDisplay(DEFAULT_SILENCE_MS);
   }
+  const savedAutoNudge = localStorage.getItem(AUTO_NUDGE_STORAGE);
+  if (savedAutoNudge !== null) {
+    autoNudgeToggle.checked = savedAutoNudge === 'true';
+  }
 } catch {
   updateSilenceDisplay(DEFAULT_SILENCE_MS);
 }
@@ -1171,12 +1253,26 @@ silenceSlider.addEventListener('input', () => {
   }
 });
 
+autoNudgeToggle.addEventListener('change', () => {
+  lastNudgeWaitBaseAt = Date.now();
+  autoNudgeCount = 0;
+  try {
+    localStorage.setItem(AUTO_NUDGE_STORAGE, String(autoNudgeToggle.checked));
+  } catch {
+    // Bỏ qua
+  }
+});
+
 function sendQuickCoachPrompt(label, promptText) {
   if (!ws || ws.readyState !== WebSocket.OPEN || !isSetupReady) return;
   activeUserNode = null;
   activeTutorNode = null;
-  lastActivityAt = Date.now();
-  userLastSpokeAt = Date.now();
+  const nowMs = Date.now();
+  lastActivityAt = nowMs;
+  userLastSpokeAt = nowMs;
+  lastNudgeWaitBaseAt = nowMs;
+  autoNudgeCount = 0;
+  nudgeInFlight = false;
   tutorTurnActive = false;
   latencyLoggedForTurn = false;
   idleBox.classList.add('hidden');
@@ -1235,8 +1331,12 @@ textForm.addEventListener('submit', (event) => {
 
   activeUserNode = null;
   activeTutorNode = null;
-  lastActivityAt = Date.now();
-  userLastSpokeAt = Date.now();
+  const nowMs = Date.now();
+  lastActivityAt = nowMs;
+  userLastSpokeAt = nowMs;
+  lastNudgeWaitBaseAt = nowMs;
+  autoNudgeCount = 0;
+  nudgeInFlight = false;
   tutorTurnActive = false;
   latencyLoggedForTurn = false;
   idleBox.classList.add('hidden');
