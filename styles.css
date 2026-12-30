@@ -58,8 +58,8 @@ body {
 .topbar {
   position: sticky;
   top: 0;
-  z-index: 20;
-  background: rgba(255, 255, 255, 0.92);
+  z-index: 40;
+  background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
 }
@@ -73,6 +73,13 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .brand {
@@ -149,14 +156,18 @@ body {
   padding: 0;
   display: flex;
   flex-direction: column;
-  min-height: 460px;
-  max-height: calc(100dvh - 190px);
+  height: calc(100dvh - 196px);
+  min-height: 440px;
+  max-height: 760px;
+  overflow: hidden;
+  scroll-margin-top: 66px;
 }
 
 @media (max-width: 959px) {
   .card-panel {
-    max-height: none;
+    height: calc(100dvh - 200px);
     min-height: 360px;
+    max-height: 680px;
   }
 }
 
@@ -559,7 +570,10 @@ button:active:not(:disabled) {
 
 .panel-body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   padding: 16px;
 }
 
@@ -718,11 +732,13 @@ button:active:not(:disabled) {
   bottom: 0;
   left: 0;
   right: 0;
-  z-index: 30;
-  background: rgba(255, 255, 255, 0.94);
+  z-index: 40;
+  background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(12px);
   border-top: 1px solid var(--border);
   padding: 10px 16px max(12px, env(safe-area-inset-bottom));
+  -webkit-transform: translateZ(0);
+  transform: translateZ(0);
 }
 
 .control-bar-inner {

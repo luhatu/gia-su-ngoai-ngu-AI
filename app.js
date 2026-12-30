@@ -88,6 +88,8 @@ const durationLabel = document.getElementById('duration-label');
 const startStopBtn = document.getElementById('start-stop-btn');
 const muteBtn = document.getElementById('mute-btn');
 const installBtn = document.getElementById('install-btn');
+const headerStopBtn = document.getElementById('header-stop-btn');
+const chatPanelEl = document.querySelector('.card-panel');
 const installModal = document.getElementById('install-modal');
 const installModalBody = document.getElementById('install-modal-body');
 const installNativeBtn = document.getElementById('install-native-btn');
@@ -127,6 +129,8 @@ let autoNudgeCount = 0;
 let nudgeInFlight = false;
 let nudgeSentAt = 0;
 let lastNudgeWaitBaseAt = 0;
+let transcriptPinnedToBottom = true;
+let scrollFrameId = null;
 let deferredPrompt = null;
 
 const transcriptData = [];
@@ -243,11 +247,15 @@ function setStatus(nextState) {
     startStopBtn.classList.remove('btn-primary');
     startStopBtn.classList.add('btn-danger');
     muteBtn.classList.remove('hidden');
+    headerStopBtn.classList.remove('hidden');
+    installBtn.classList.add('hidden');
   } else {
     startStopBtn.textContent = 'Bắt đầu';
     startStopBtn.classList.remove('btn-danger');
     startStopBtn.classList.add('btn-primary');
     muteBtn.classList.add('hidden');
+    headerStopBtn.classList.add('hidden');
+    if (!isStandalone) installBtn.classList.remove('hidden');
   }
 
   if (nextState === 'speaking') {
@@ -350,8 +358,21 @@ function createTurnElement(role, time, text, latencyMs) {
   return { wrap, bubble, latencySpan, interruptedSpan };
 }
 
-function scrollTranscriptBottom() {
-  transcriptView.scrollTop = transcriptView.scrollHeight;
+function scrollTranscriptBottom(force = false) {
+  if (!force && !transcriptPinnedToBottom) return;
+  if (force) transcriptPinnedToBottom = true;
+  if (scrollFrameId !== null) return;
+  scrollFrameId = window.requestAnimationFrame(() => {
+    scrollFrameId = null;
+    transcriptView.scrollTop = transcriptView.scrollHeight;
+  });
+}
+
+function focusChatPanelOnMobile() {
+  if (window.innerWidth >= 960 || !chatPanelEl) return;
+  window.requestAnimationFrame(() => {
+    chatPanelEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
 }
 
 function appendUserTranscript(chunk) {
@@ -702,6 +723,8 @@ function handleServerPayload(msg) {
       ws.send(JSON.stringify({ realtimeInput: { text: openingPrompt } }));
       addLog('info', `Đã gửi lời nhắc mở đầu gia sư (trình độ=${activeSessionLevel}).`);
     }
+    focusChatPanelOnMobile();
+    scrollTranscriptBottom(true);
     return;
   }
 
@@ -1282,7 +1305,7 @@ function sendQuickCoachPrompt(label, promptText) {
   transcriptData.push({ role: 'user', text: display, time });
   transcriptEmpty.classList.add('hidden');
   createTurnElement('user', time, display);
-  scrollTranscriptBottom();
+  scrollTranscriptBottom(true);
   updateActionButtonsEnabled();
 
   ws.send(JSON.stringify({ realtimeInput: { text: promptText } }));
@@ -1292,21 +1315,21 @@ function sendQuickCoachPrompt(label, promptText) {
 qaSlowerBtn.addEventListener('click', () => {
   sendQuickCoachPrompt(
     'Nói chậm hơn',
-    'Please slow down a lot from now on. Speak VERY slowly with clear pauses and shorter, simpler sentences. Confirm briefly and wait.',
+    'Stay in strict TUTOR mode. Please slow down a lot from now on, speak VERY slowly with clear pauses, use shorter phrases, and keep pausing to correct mistakes instead of fast chatting. Confirm briefly and wait.',
   );
 });
 
 qaFixBtn.addEventListener('click', () => {
   sendQuickCoachPrompt(
     'Sửa câu vừa rồi',
-    'Please pause the conversation and coach my previous sentence. Briefly explain any grammar, word-choice, or clearly heard pronunciation mistake in short Vietnamese, say the corrected English sentence slowly, and invite me to repeat it. Do not ask a new topic question.',
+    'Stay in strict TUTOR mode for the rest of this session. Pause the topic now and coach my previous sentence: briefly explain the ONE most important grammar, word-choice, or clearly heard pronunciation mistake in short Vietnamese, say a short target chunk (2–5 words if I am struggling, 6–9 words if comfortable) slowly, and invite me to repeat it. Do NOT ask a new topic question.',
   );
 });
 
 qaViBtn.addEventListener('click', () => {
   sendQuickCoachPrompt(
     'Giải thích tiếng Việt',
-    'Please briefly explain what you just said or corrected in simple Vietnamese, then give me one short English sentence slowly to repeat.',
+    'Stay in strict TUTOR mode. Briefly explain what you just said or corrected in simple Vietnamese, give ONE short English chunk (2–6 words) slowly for me to repeat, and stop to wait.',
   );
 });
 
@@ -1317,6 +1340,22 @@ startStopBtn.addEventListener('click', () => {
     startSession();
   }
 });
+
+headerStopBtn.addEventListener('click', () => {
+  if (ws || connState === 'connecting') {
+    stopSession({ reason: 'Bạn đã dừng phiên.' });
+  }
+});
+
+transcriptView.addEventListener(
+  'scroll',
+  () => {
+    const gap =
+      transcriptView.scrollHeight - transcriptView.scrollTop - transcriptView.clientHeight;
+    transcriptPinnedToBottom = gap < 64;
+  },
+  { passive: true },
+);
 
 muteBtn.addEventListener('click', toggleMute);
 
@@ -1345,7 +1384,7 @@ textForm.addEventListener('submit', (event) => {
   transcriptData.push({ role: 'user', text: trimmed, time });
   transcriptEmpty.classList.add('hidden');
   createTurnElement('user', time, trimmed);
-  scrollTranscriptBottom();
+  scrollTranscriptBottom(true);
   updateActionButtonsEnabled();
 
   ws.send(JSON.stringify({ realtimeInput: { text: trimmed } }));
@@ -1362,6 +1401,7 @@ tabTranscript.addEventListener('click', () => {
   quickActionsEl.classList.remove('hidden');
   textForm.classList.remove('hidden');
   logsView.classList.add('hidden');
+  scrollTranscriptBottom(true);
 });
 
 tabLogs.addEventListener('click', () => {
