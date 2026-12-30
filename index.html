@@ -68,6 +68,15 @@
               <option value="Fenrir">Fenrir (mạnh mẽ)</option>
             </select>
 
+            <label class="field-label field-gap" for="level-select">Trình độ & nhịp dạy</label>
+            <select id="level-select" class="text-input">
+              <option value="auto">Tự hỏi để đánh giá (khuyên dùng)</option>
+              <option value="beginner">Mới bắt đầu (rất chậm, nhiều tiếng Việt)</option>
+              <option value="elementary">Cơ bản (hơi chậm, sửa tiếng Việt)</option>
+              <option value="intermediate">Trung cấp (vừa phải, sửa tự nhiên)</option>
+            </select>
+            <p class="field-note">Áp dụng từ phiên sau · Tutor sẽ chủ động chào mở đầu chậm rãi</p>
+
             <div class="field-gap">
               <div class="slider-head">
                 <label class="field-label" for="silence-slider">Thời gian chờ khi tôi ngừng nói</label>
@@ -159,6 +168,18 @@
               </p>
             </div>
             <div id="transcript-list" class="transcript-list"></div>
+          </div>
+
+          <div id="quick-actions" class="quick-actions">
+            <button type="button" id="qa-slower-btn" class="btn-secondary btn-compact" disabled>
+              Nói chậm hơn
+            </button>
+            <button type="button" id="qa-fix-btn" class="btn-secondary btn-compact" disabled>
+              Sửa câu vừa rồi
+            </button>
+            <button type="button" id="qa-vi-btn" class="btn-secondary btn-compact" disabled>
+              Giải thích TV
+            </button>
           </div>
 
           <form id="text-form" class="text-form">

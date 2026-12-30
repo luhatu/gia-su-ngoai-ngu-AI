@@ -1,5 +1,5 @@
 import { PcmStreamPlayer, arrayBufferToBase64 } from './audio.js';
-import { TUTOR_SYSTEM_INSTRUCTION } from './tutor-prompt.js';
+import { buildTutorSystemInstruction, buildOpeningPrompt } from './tutor-prompt.js';
 
 const MODEL_NAME = 'gemini-4-live';
 const WS_ENDPOINT =
@@ -9,6 +9,7 @@ const KEY_STORAGE = 'giasu_step1b_api_key_v1';
 const VOICE_STORAGE = 'giasu_step1b_voice_v1';
 const CHECKLIST_STORAGE = 'giasu_step1b_checklist_v1';
 const SILENCE_MS_STORAGE = 'giasu_silence_ms_v1';
+const LEVEL_STORAGE = 'giasu_level_v1';
 
 const IDLE_WARN_SECONDS = 90;
 const IDLE_CLOSE_SECONDS = 115; // Tự đóng gọn trước mốc ~120s của server
@@ -40,6 +41,7 @@ const apiKeyInput = document.getElementById('api-key-input');
 const toggleKeyBtn = document.getElementById('toggle-key-btn');
 const clearKeyBtn = document.getElementById('clear-key-btn');
 const voiceSelect = document.getElementById('voice-select');
+const levelSelect = document.getElementById('level-select');
 const silenceSlider = document.getElementById('silence-slider');
 const silenceValue = document.getElementById('silence-value');
 const micPct = document.getElementById('mic-pct');
@@ -63,6 +65,10 @@ const transcriptList = document.getElementById('transcript-list');
 const logsView = document.getElementById('logs-view');
 const logsEmpty = document.getElementById('logs-empty');
 const logsList = document.getElementById('logs-list');
+const quickActionsEl = document.getElementById('quick-actions');
+const qaSlowerBtn = document.getElementById('qa-slower-btn');
+const qaFixBtn = document.getElementById('qa-fix-btn');
+const qaViBtn = document.getElementById('qa-vi-btn');
 const textForm = document.getElementById('text-form');
 const textInput = document.getElementById('text-input');
 const sendTextBtn = document.getElementById('send-text-btn');
@@ -105,6 +111,7 @@ let lastMeterUpdateAt = 0;
 let messageQueue = Promise.resolve();
 let sampleRates = { inRate: 0, outRate: 0 };
 let activeSessionSilenceMs = DEFAULT_SILENCE_MS;
+let activeSessionLevel = 'auto';
 let deferredPrompt = null;
 
 const transcriptData = [];
@@ -207,9 +214,14 @@ function setStatus(nextState) {
 
   apiKeyInput.disabled = active;
   voiceSelect.disabled = active;
+  levelSelect.disabled = active;
   silenceSlider.disabled = active;
-  textInput.disabled = !active || !isSetupReady;
-  sendTextBtn.disabled = !active || !isSetupReady || !textInput.value.trim();
+  const canSend = active && isSetupReady;
+  textInput.disabled = !canSend;
+  sendTextBtn.disabled = !canSend || !textInput.value.trim();
+  qaSlowerBtn.disabled = !canSend;
+  qaFixBtn.disabled = !canSend;
+  qaViBtn.disabled = !canSend;
 
   if (active) {
     startStopBtn.textContent = 'Dừng';
@@ -628,9 +640,16 @@ function handleServerPayload(msg) {
     setStatus(isMuted ? 'muted' : 'listening');
     addLog(
       'info',
-      `Phiên Gemini Live sẵn sàng (setupComplete) · ${MODEL_NAME} · giọng ${voiceSelect.value} · ${END_OF_SPEECH_SENSITIVITY} · silenceDurationMs=${activeSessionSilenceMs}ms`,
+      `Phiên Gemini Live sẵn sàng (setupComplete) · ${MODEL_NAME} · giọng ${voiceSelect.value} · trình độ=${activeSessionLevel} · ${END_OF_SPEECH_SENSITIVITY} · silenceDurationMs=${activeSessionSilenceMs}ms`,
     );
-    addSystemTranscript('Đã kết nối thẳng tới Gemini Live API. Bạn có thể bắt đầu nói chuyện.');
+    addSystemTranscript(
+      'Đã kết nối thẳng tới Gemini Live API. Tutor đang chào mở đầu chậm rãi để nắm trình độ của bạn.',
+    );
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      const openingPrompt = buildOpeningPrompt(activeSessionLevel);
+      ws.send(JSON.stringify({ realtimeInput: { text: openingPrompt } }));
+      addLog('info', `Đã gửi lời nhắc mở đầu gia sư (trình độ=${activeSessionLevel}).`);
+    }
     return;
   }
 
@@ -796,12 +815,14 @@ async function startSession() {
   messageQueue = Promise.resolve();
 
   const silenceMs = getSelectedSilenceMs();
+  const level = levelSelect.value || 'auto';
   activeSessionSilenceMs = silenceMs;
+  activeSessionLevel = level;
 
   setStatus('connecting');
   addLog(
     'info',
-    `Bắt đầu nối WebSocket thẳng tới Google (${MODEL_NAME}, giọng ${voiceSelect.value}, chờ ngừng nói ${silenceMs}ms)...`,
+    `Bắt đầu nối WebSocket thẳng tới Google (${MODEL_NAME}, giọng ${voiceSelect.value}, trình độ=${level}, chờ ngừng nói ${silenceMs}ms)...`,
   );
 
   try {
@@ -853,7 +874,7 @@ async function startSession() {
           inputAudioTranscription: {},
           outputAudioTranscription: {},
           systemInstruction: {
-            parts: [{ text: TUTOR_SYSTEM_INSTRUCTION }],
+            parts: [{ text: buildTutorSystemInstruction(level) }],
           },
         },
       };
@@ -1088,6 +1109,10 @@ try {
   if (savedKey) apiKeyInput.value = savedKey;
   const savedVoice = localStorage.getItem(VOICE_STORAGE);
   if (savedVoice) voiceSelect.value = savedVoice;
+  const savedLevel = localStorage.getItem(LEVEL_STORAGE);
+  if (savedLevel && ['auto', 'beginner', 'elementary', 'intermediate'].includes(savedLevel)) {
+    levelSelect.value = savedLevel;
+  }
   const savedSilenceMs = localStorage.getItem(SILENCE_MS_STORAGE);
   if (savedSilenceMs !== null) {
     updateSilenceDisplay(savedSilenceMs);
@@ -1129,6 +1154,14 @@ voiceSelect.addEventListener('change', () => {
   }
 });
 
+levelSelect.addEventListener('change', () => {
+  try {
+    localStorage.setItem(LEVEL_STORAGE, levelSelect.value);
+  } catch {
+    // Bỏ qua
+  }
+});
+
 silenceSlider.addEventListener('input', () => {
   const ms = updateSilenceDisplay(getSelectedSilenceMs());
   try {
@@ -1136,6 +1169,49 @@ silenceSlider.addEventListener('input', () => {
   } catch {
     // Bỏ qua
   }
+});
+
+function sendQuickCoachPrompt(label, promptText) {
+  if (!ws || ws.readyState !== WebSocket.OPEN || !isSetupReady) return;
+  activeUserNode = null;
+  activeTutorNode = null;
+  lastActivityAt = Date.now();
+  userLastSpokeAt = Date.now();
+  tutorTurnActive = false;
+  latencyLoggedForTurn = false;
+  idleBox.classList.add('hidden');
+
+  const time = formatClock();
+  const display = `(Yêu cầu nhanh) ${label}`;
+  transcriptData.push({ role: 'user', text: display, time });
+  transcriptEmpty.classList.add('hidden');
+  createTurnElement('user', time, display);
+  scrollTranscriptBottom();
+  updateActionButtonsEnabled();
+
+  ws.send(JSON.stringify({ realtimeInput: { text: promptText } }));
+  addLog('info', `Đã gửi yêu cầu gia sư nhanh: ${label}`);
+}
+
+qaSlowerBtn.addEventListener('click', () => {
+  sendQuickCoachPrompt(
+    'Nói chậm hơn',
+    'Please slow down a lot from now on. Speak VERY slowly with clear pauses and shorter, simpler sentences. Confirm briefly and wait.',
+  );
+});
+
+qaFixBtn.addEventListener('click', () => {
+  sendQuickCoachPrompt(
+    'Sửa câu vừa rồi',
+    'Please pause the conversation and coach my previous sentence. Briefly explain any grammar, word-choice, or clearly heard pronunciation mistake in short Vietnamese, say the corrected English sentence slowly, and invite me to repeat it. Do not ask a new topic question.',
+  );
+});
+
+qaViBtn.addEventListener('click', () => {
+  sendQuickCoachPrompt(
+    'Giải thích tiếng Việt',
+    'Please briefly explain what you just said or corrected in simple Vietnamese, then give me one short English sentence slowly to repeat.',
+  );
 });
 
 startStopBtn.addEventListener('click', () => {
@@ -1183,6 +1259,7 @@ tabTranscript.addEventListener('click', () => {
   tabLogs.classList.remove('active');
   tabLogs.setAttribute('aria-selected', 'false');
   transcriptView.classList.remove('hidden');
+  quickActionsEl.classList.remove('hidden');
   textForm.classList.remove('hidden');
   logsView.classList.add('hidden');
 });
@@ -1194,6 +1271,7 @@ tabLogs.addEventListener('click', () => {
   tabTranscript.setAttribute('aria-selected', 'false');
   logsView.classList.remove('hidden');
   transcriptView.classList.add('hidden');
+  quickActionsEl.classList.add('hidden');
   textForm.classList.add('hidden');
 });
 
@@ -1201,7 +1279,7 @@ copyBtn.addEventListener('click', async () => {
   const lines = [
     '=== Gia sư ngoại ngữ AI (Bước 2 · GitHub Pages) ===',
     `Model: ${MODEL_NAME} · Kết nối trực tiếp WebSocket · Mic ${sampleRates.inRate || 0}Hz · Loa ${sampleRates.outRate || 0}Hz`,
-    `VAD: ${END_OF_SPEECH_SENSITIVITY} · silenceDurationMs=${activeSessionSilenceMs}ms (cài đặt hiện tại: ${getSelectedSilenceMs()}ms)`,
+    `Trình độ phiên: ${activeSessionLevel} · VAD: ${END_OF_SPEECH_SENSITIVITY} · silenceDurationMs=${activeSessionSilenceMs}ms (cài đặt hiện tại: ${getSelectedSilenceMs()}ms)`,
     '',
     '--- Hội thoại ---',
     ...transcriptData.map((item) => {
