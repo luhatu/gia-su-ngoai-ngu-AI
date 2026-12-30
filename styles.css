@@ -92,6 +92,129 @@ body {
   text-overflow: ellipsis;
 }
 
+/* Language picker */
+.picker-section {
+  max-width: 760px;
+  margin: 24px auto 0;
+  padding-bottom: 32px;
+}
+
+.picker-head {
+  text-align: center;
+  margin-bottom: 24px;
+}
+
+.picker-title {
+  margin: 0 0 8px;
+  font-size: clamp(1.35rem, 3vw, 1.75rem);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.picker-subtitle {
+  margin: 0 auto;
+  max-width: 520px;
+  font-size: 0.9375rem;
+  color: var(--text-muted);
+}
+
+.picker-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+
+@media (min-width: 640px) {
+  .picker-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+  }
+}
+
+.lang-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  width: 100%;
+  padding: 22px;
+  border-radius: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  transition: border-color 150ms ease, box-shadow 150ms ease, transform 120ms ease;
+}
+
+.lang-card:hover {
+  border-color: var(--accent);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+}
+
+.lang-card-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.lang-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: #f0fdfa;
+  border: 1px solid #ccfbf1;
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 1rem;
+}
+
+.lang-recent {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.lang-title {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.lang-sub {
+  margin: 2px 0 10px;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.lang-desc {
+  margin: 0 0 18px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: #334155;
+  flex: 1;
+}
+
+.lang-cta {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.picker-footnote {
+  margin: 22px 0 0;
+  text-align: center;
+  font-size: 0.75rem;
+  color: var(--text-soft);
+}
+
 /* Layout */
 .container {
   max-width: 1120px;

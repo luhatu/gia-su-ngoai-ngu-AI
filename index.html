@@ -22,6 +22,9 @@
       <div class="topbar-inner">
         <h1 class="brand">Gia sư ngoại ngữ AI</h1>
         <div class="topbar-actions">
+          <button type="button" id="change-lang-btn" class="btn-secondary btn-compact hidden">
+            Đổi ngôn ngữ
+          </button>
           <button type="button" id="install-btn" class="btn-secondary btn-compact">
             Thêm vào MH chính
           </button>
@@ -33,14 +36,57 @@
     </header>
 
     <main class="container">
-      <div class="intro-row">
-        <p class="subtitle">
-          Bước 2 · Bản tĩnh nối WebSocket thẳng tới Gemini Live API (GitHub Pages)
-        </p>
-        <p class="spec-line">gemini-4-live · 16kHz vào / 24kHz ra · v1beta</p>
-      </div>
+      <!-- Language selection view shown when entering the app -->
+      <section id="language-picker" class="picker-section" aria-labelledby="picker-title">
+        <div class="picker-head">
+          <h2 id="picker-title" class="picker-title">Bạn muốn luyện ngoại ngữ nào hôm nay?</h2>
+          <p class="picker-subtitle">
+            Chọn ngôn ngữ để bắt đầu với gia sư AI nói chậm rãi, sửa lỗi và thích ứng theo trình độ.
+          </p>
+        </div>
 
-      <div class="grid">
+        <div class="picker-grid">
+          <button type="button" id="pick-en-btn" class="lang-card" data-lang="en">
+            <div class="lang-card-top">
+              <span class="lang-badge">EN</span>
+              <span id="recent-en-tag" class="lang-recent hidden">Gần đây</span>
+            </div>
+            <h3 class="lang-title">Tiếng Anh</h3>
+            <p class="lang-sub">English</p>
+            <p class="lang-desc">
+              Luyện nói chậm rãi, sửa câu cú, từ vựng &amp; âm cuối (/s/, /t/, /d/).
+            </p>
+            <span class="lang-cta">Bắt đầu học tiếng Anh →</span>
+          </button>
+
+          <button type="button" id="pick-zh-btn" class="lang-card" data-lang="zh">
+            <div class="lang-card-top">
+              <span class="lang-badge">中文</span>
+              <span id="recent-zh-tag" class="lang-recent hidden">Gần đây</span>
+            </div>
+            <h3 class="lang-title">Tiếng Trung</h3>
+            <p class="lang-sub">普通话 · Quan thoại</p>
+            <p class="lang-desc">
+              Luyện nói chậm rãi, sửa thanh điệu, Pinyin có dấu &amp; trật tự câu.
+            </p>
+            <span class="lang-cta">Bắt đầu học tiếng Trung →</span>
+          </button>
+        </div>
+
+        <p class="picker-footnote">
+          Chỉ dùng khóa Gemini API lưu trên máy của bạn · Không có máy chủ trung gian.
+        </p>
+      </section>
+
+      <div id="workspace" class="hidden">
+        <div class="intro-row">
+          <p id="workspace-subtitle" class="subtitle">
+            Tiếng Anh · Bản tĩnh nối WebSocket thẳng tới Gemini Live API
+          </p>
+          <p class="spec-line">gemini-4-live · 16kHz vào / 24kHz ra · v1beta</p>
+        </div>
+
+        <div class="grid">
         <div class="col-left">
           <section class="card">
             <h2 class="card-title">Khóa API & giọng đọc</h2>
@@ -137,7 +183,7 @@
 
           <section class="card">
             <div class="card-head-row">
-              <h2 class="card-title">Danh sách thử nghiệm Bước 1</h2>
+              <h2 class="card-title">Danh sách kiểm tra nhanh</h2>
               <span id="checklist-count" class="mono muted small">0/8</span>
             </div>
             <ul id="checklist" class="checklist"></ul>
@@ -173,8 +219,8 @@
           <div id="transcript-view" class="panel-body">
             <div id="transcript-empty" class="empty-state">
               <p class="empty-title">Chưa có hội thoại nào</p>
-              <p class="empty-desc">
-                Dán Gemini API key rồi bấm <strong>Bắt đầu</strong> ở thanh phía dưới. Nói một câu ngắn, thử ngắt lời, trộn Anh–Việt hoặc cố ý nuốt âm cuối để kiểm chứng.
+              <p id="transcript-empty-desc" class="empty-desc">
+                Dán Gemini API key rồi bấm <strong>Bắt đầu</strong> ở thanh phía dưới. Tutor sẽ chủ động chào chậm rãi và nắm trình độ của bạn.
               </p>
             </div>
             <div id="transcript-list" class="transcript-list"></div>
@@ -213,10 +259,11 @@
           </div>
         </section>
       </div>
+      </div>
     </main>
 
     <!-- Fixed bottom control bar so Start / Stop / Mute never scroll out of reach -->
-    <footer class="control-bar" aria-label="Điều khiển phiên nói chuyện">
+    <footer id="control-bar" class="control-bar hidden" aria-label="Điều khiển phiên nói chuyện">
       <div class="control-bar-inner">
         <div class="status-pill-plain">
           <span id="status-dot" class="status-dot dot-idle" aria-hidden="true"></span>

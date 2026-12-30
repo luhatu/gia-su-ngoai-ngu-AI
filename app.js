@@ -1,8 +1,10 @@
 import { PcmStreamPlayer, arrayBufferToBase64 } from './audio.js';
 import {
+  LEVEL_OPTIONS_BY_LANG,
   buildTutorSystemInstruction,
   buildOpeningPrompt,
   buildPauseNudgePrompt,
+  buildQuickCoachPrompts,
 } from './tutor-prompt.js';
 
 const MODEL_NAME = 'gemini-4-live';
@@ -13,8 +15,33 @@ const KEY_STORAGE = 'giasu_step1b_api_key_v1';
 const VOICE_STORAGE = 'giasu_step1b_voice_v1';
 const CHECKLIST_STORAGE = 'giasu_step1b_checklist_v1';
 const SILENCE_MS_STORAGE = 'giasu_silence_ms_v1';
-const LEVEL_STORAGE = 'giasu_level_v1';
+const LEVEL_STORAGE_EN = 'giasu_level_v1';
+const LEVEL_STORAGE_ZH = 'giasu_level_zh_v1';
 const AUTO_NUDGE_STORAGE = 'giasu_auto_nudge_v1';
+const LANG_STORAGE = 'giasu_lang_v1';
+
+const LANG_META = {
+  en: {
+    name: 'Tiếng Anh (English)',
+    brand: 'Gia sư Tiếng Anh',
+    subtitle: 'Tiếng Anh · Bản tĩnh nối WebSocket thẳng tới Gemini Live API',
+    emptyDesc:
+      'Dán Gemini API key rồi bấm Bắt đầu ở thanh phía dưới. Tutor sẽ chào chậm rãi, hỏi nắm trình độ, sửa câu cú và âm cuối.',
+    pronChecklist: 'Thử nuốt âm cuối (/s/, /t/, /d/) hoặc "rye / rice"',
+    codeSwitchChecklist: 'Thử trộn tiếng Anh và tiếng Việt trong một câu',
+    levelStorageKey: LEVEL_STORAGE_EN,
+  },
+  zh: {
+    name: 'Tiếng Trung (普通话)',
+    brand: 'Gia sư Tiếng Trung',
+    subtitle: 'Tiếng Trung (普通话 · Quan thoại) · Nối thẳng tới Gemini Live API',
+    emptyDesc:
+      'Dán Gemini API key rồi bấm Bắt đầu ở thanh phía dưới. Tutor sẽ chào chậm rãi, sửa thanh điệu, Pinyin có dấu và trật tự câu.',
+    pronChecklist: 'Thử thanh điệu (1–4) hoặc âm zh/ch/sh/r vs z/c/s',
+    codeSwitchChecklist: 'Thử trộn tiếng Trung và tiếng Việt trong một câu',
+    levelStorageKey: LEVEL_STORAGE_ZH,
+  },
+};
 
 const IDLE_WARN_SECONDS = 90;
 const IDLE_CLOSE_SECONDS = 115; // Tự đóng gọn trước mốc ~120s của server
@@ -46,6 +73,16 @@ const CHECKLIST_ITEMS = [
 ];
 
 // DOM refs
+const brandEl = document.querySelector('.brand');
+const languagePickerEl = document.getElementById('language-picker');
+const workspaceEl = document.getElementById('workspace');
+const workspaceSubtitleEl = document.getElementById('workspace-subtitle');
+const controlBarEl = document.getElementById('control-bar');
+const pickEnBtn = document.getElementById('pick-en-btn');
+const pickZhBtn = document.getElementById('pick-zh-btn');
+const recentEnTag = document.getElementById('recent-en-tag');
+const recentZhTag = document.getElementById('recent-zh-tag');
+const changeLangBtn = document.getElementById('change-lang-btn');
 const apiKeyInput = document.getElementById('api-key-input');
 const toggleKeyBtn = document.getElementById('toggle-key-btn');
 const clearKeyBtn = document.getElementById('clear-key-btn');
@@ -71,6 +108,7 @@ const copyBtn = document.getElementById('copy-btn');
 const clearLogsBtn = document.getElementById('clear-logs-btn');
 const transcriptView = document.getElementById('transcript-view');
 const transcriptEmpty = document.getElementById('transcript-empty');
+const transcriptEmptyDesc = document.getElementById('transcript-empty-desc');
 const transcriptList = document.getElementById('transcript-list');
 const logsView = document.getElementById('logs-view');
 const logsEmpty = document.getElementById('logs-empty');
@@ -124,6 +162,8 @@ let messageQueue = Promise.resolve();
 let sampleRates = { inRate: 0, outRate: 0 };
 let activeSessionSilenceMs = DEFAULT_SILENCE_MS;
 let activeSessionLevel = 'auto';
+let activeSessionLang = 'en';
+let currentLang = null; // null (picker) | 'en' | 'zh'
 let hasTutorFinishedTurn = false;
 let autoNudgeCount = 0;
 let nudgeInFlight = false;
@@ -248,6 +288,7 @@ function setStatus(nextState) {
     startStopBtn.classList.add('btn-danger');
     muteBtn.classList.remove('hidden');
     headerStopBtn.classList.remove('hidden');
+    changeLangBtn.classList.add('hidden');
     installBtn.classList.add('hidden');
   } else {
     startStopBtn.textContent = 'Bắt đầu';
@@ -255,6 +296,11 @@ function setStatus(nextState) {
     startStopBtn.classList.add('btn-primary');
     muteBtn.classList.add('hidden');
     headerStopBtn.classList.add('hidden');
+    if (currentLang) {
+      changeLangBtn.classList.remove('hidden');
+    } else {
+      changeLangBtn.classList.add('hidden');
+    }
     if (!isStandalone) installBtn.classList.remove('hidden');
   }
 
@@ -490,7 +536,7 @@ function startSessionTimer() {
         nudgeInFlight = true;
         nudgeSentAt = nowMs;
         lastActivityAt = nowMs;
-        const nudgePrompt = buildPauseNudgePrompt(autoNudgeCount);
+        const nudgePrompt = buildPauseNudgePrompt(autoNudgeCount, activeSessionLang);
         ws.send(JSON.stringify({ realtimeInput: { text: nudgePrompt } }));
         addLog(
           'info',
@@ -713,15 +759,18 @@ function handleServerPayload(msg) {
     setStatus(isMuted ? 'muted' : 'listening');
     addLog(
       'info',
-      `Phiên Gemini Live sẵn sàng (setupComplete) · ${MODEL_NAME} · giọng ${voiceSelect.value} · trình độ=${activeSessionLevel} · ${END_OF_SPEECH_SENSITIVITY} · silenceDurationMs=${activeSessionSilenceMs}ms`,
+      `Phiên Gemini Live sẵn sàng (setupComplete) · ${MODEL_NAME} · ${LANG_META[activeSessionLang].name} · giọng ${voiceSelect.value} · trình độ=${activeSessionLevel} · ${END_OF_SPEECH_SENSITIVITY} · silenceDurationMs=${activeSessionSilenceMs}ms`,
     );
     addSystemTranscript(
-      'Đã kết nối thẳng tới Gemini Live API. Tutor đang chào mở đầu chậm rãi để nắm trình độ của bạn.',
+      `Đã kết nối thẳng tới Gemini Live API (${LANG_META[activeSessionLang].name}). Tutor đang chào mở đầu chậm rãi để nắm trình độ của bạn.`,
     );
     if (ws && ws.readyState === WebSocket.OPEN) {
-      const openingPrompt = buildOpeningPrompt(activeSessionLevel);
+      const openingPrompt = buildOpeningPrompt(activeSessionLevel, activeSessionLang);
       ws.send(JSON.stringify({ realtimeInput: { text: openingPrompt } }));
-      addLog('info', `Đã gửi lời nhắc mở đầu gia sư (trình độ=${activeSessionLevel}).`);
+      addLog(
+        'info',
+        `Đã gửi lời nhắc mở đầu gia sư (${activeSessionLang}, trình độ=${activeSessionLevel}).`,
+      );
     }
     focusChatPanelOnMobile();
     scrollTranscriptBottom(true);
@@ -911,13 +960,15 @@ async function startSession() {
 
   const silenceMs = getSelectedSilenceMs();
   const level = levelSelect.value || 'auto';
+  const lang = currentLang === 'zh' ? 'zh' : 'en';
   activeSessionSilenceMs = silenceMs;
   activeSessionLevel = level;
+  activeSessionLang = lang;
 
   setStatus('connecting');
   addLog(
     'info',
-    `Bắt đầu nối WebSocket thẳng tới Google (${MODEL_NAME}, giọng ${voiceSelect.value}, trình độ=${level}, chờ ngừng nói ${silenceMs}ms, tự bắt chuyện=${autoNudgeToggle.checked ? 'bật' : 'tắt'})...`,
+    `Bắt đầu nối WebSocket thẳng tới Google (${MODEL_NAME}, ${LANG_META[lang].name}, giọng ${voiceSelect.value}, trình độ=${level}, chờ ngừng nói ${silenceMs}ms, tự bắt chuyện=${autoNudgeToggle.checked ? 'bật' : 'tắt'})...`,
   );
 
   try {
@@ -971,7 +1022,7 @@ async function startSession() {
           inputAudioTranscription: {},
           outputAudioTranscription: {},
           systemInstruction: {
-            parts: [{ text: buildTutorSystemInstruction(level) }],
+            parts: [{ text: buildTutorSystemInstruction(level, lang) }],
           },
         },
       };
@@ -1204,16 +1255,104 @@ window.addEventListener('appinstalled', () => {
   installModal.classList.add('hidden');
 });
 
+function populateLevelOptions(lang) {
+  const options = LEVEL_OPTIONS_BY_LANG[lang] || LEVEL_OPTIONS_BY_LANG.en;
+  levelSelect.textContent = '';
+  for (const opt of options) {
+    const el = document.createElement('option');
+    el.value = opt.value;
+    el.textContent = opt.label;
+    levelSelect.appendChild(el);
+  }
+  let savedLevel = 'auto';
+  try {
+    const candidate = localStorage.getItem(LANG_META[lang].levelStorageKey);
+    if (candidate && ['auto', 'beginner', 'elementary', 'intermediate'].includes(candidate)) {
+      savedLevel = candidate;
+    }
+  } catch {
+    savedLevel = 'auto';
+  }
+  levelSelect.value = savedLevel;
+}
+
+function refreshChecklistLabelsForLang(lang) {
+  const meta = LANG_META[lang] || LANG_META.en;
+  const items = checklistEl.querySelectorAll('li');
+  CHECKLIST_ITEMS.forEach((item, idx) => {
+    const li = items[idx];
+    if (!li) return;
+    const span = li.querySelector('label > span');
+    if (!span) return;
+    let nextText = item.label;
+    if (item.id === 'final-sounds') nextText = meta.pronChecklist;
+    if (item.id === 'code-switch') nextText = meta.codeSwitchChecklist;
+    if (span.firstChild) {
+      span.firstChild.textContent = nextText;
+    }
+  });
+}
+
+function updateRecentLangTags() {
+  let savedLang = null;
+  try {
+    savedLang = localStorage.getItem(LANG_STORAGE);
+  } catch {
+    savedLang = null;
+  }
+  recentEnTag.classList.toggle('hidden', savedLang !== 'en');
+  recentZhTag.classList.toggle('hidden', savedLang !== 'zh');
+}
+
+function selectLanguage(lang) {
+  const nextLang = lang === 'zh' ? 'zh' : 'en';
+  const changed = currentLang !== null && currentLang !== nextLang;
+  currentLang = nextLang;
+  activeSessionLang = nextLang;
+  try {
+    localStorage.setItem(LANG_STORAGE, nextLang);
+  } catch {
+    // Bỏ qua
+  }
+
+  const meta = LANG_META[nextLang];
+  brandEl.textContent = meta.brand;
+  workspaceSubtitleEl.textContent = meta.subtitle;
+  transcriptEmptyDesc.textContent = meta.emptyDesc;
+  populateLevelOptions(nextLang);
+  refreshChecklistLabelsForLang(nextLang);
+
+  languagePickerEl.classList.add('hidden');
+  workspaceEl.classList.remove('hidden');
+  controlBarEl.classList.remove('hidden');
+  changeLangBtn.classList.remove('hidden');
+  window.scrollTo({ top: 0, behavior: 'auto' });
+
+  if (changed && transcriptData.length > 0) {
+    addSystemTranscript(`Đã chuyển sang ${meta.brand}.`);
+  }
+  updateRecentLangTags();
+  setStatus(connState);
+}
+
+function showLanguagePicker() {
+  if (ws || connState === 'connecting') return;
+  currentLang = null;
+  brandEl.textContent = 'Gia sư ngoại ngữ AI';
+  workspaceEl.classList.add('hidden');
+  controlBarEl.classList.add('hidden');
+  changeLangBtn.classList.add('hidden');
+  languagePickerEl.classList.remove('hidden');
+  updateRecentLangTags();
+  window.scrollTo({ top: 0, behavior: 'auto' });
+}
+
 // Event listeners
 try {
   const savedKey = localStorage.getItem(KEY_STORAGE);
   if (savedKey) apiKeyInput.value = savedKey;
   const savedVoice = localStorage.getItem(VOICE_STORAGE);
   if (savedVoice) voiceSelect.value = savedVoice;
-  const savedLevel = localStorage.getItem(LEVEL_STORAGE);
-  if (savedLevel && ['auto', 'beginner', 'elementary', 'intermediate'].includes(savedLevel)) {
-    levelSelect.value = savedLevel;
-  }
   const savedSilenceMs = localStorage.getItem(SILENCE_MS_STORAGE);
   if (savedSilenceMs !== null) {
     updateSilenceDisplay(savedSilenceMs);
@@ -1227,6 +1366,10 @@ try {
 } catch {
   updateSilenceDisplay(DEFAULT_SILENCE_MS);
 }
+
+pickEnBtn.addEventListener('click', () => selectLanguage('en'));
+pickZhBtn.addEventListener('click', () => selectLanguage('zh'));
+changeLangBtn.addEventListener('click', showLanguagePicker);
 
 apiKeyInput.addEventListener('input', () => {
   try {
@@ -1260,8 +1403,9 @@ voiceSelect.addEventListener('change', () => {
 });
 
 levelSelect.addEventListener('change', () => {
+  const lang = currentLang === 'zh' ? 'zh' : 'en';
   try {
-    localStorage.setItem(LEVEL_STORAGE, levelSelect.value);
+    localStorage.setItem(LANG_META[lang].levelStorageKey, levelSelect.value);
   } catch {
     // Bỏ qua
   }
@@ -1313,24 +1457,18 @@ function sendQuickCoachPrompt(label, promptText) {
 }
 
 qaSlowerBtn.addEventListener('click', () => {
-  sendQuickCoachPrompt(
-    'Nói chậm hơn',
-    'Stay in strict TUTOR mode. Please slow down a lot from now on, speak VERY slowly with clear pauses, use shorter phrases, and keep pausing to correct mistakes instead of fast chatting. Confirm briefly and wait.',
-  );
+  const prompts = buildQuickCoachPrompts(activeSessionLang);
+  sendQuickCoachPrompt('Nói chậm hơn', prompts.slower);
 });
 
 qaFixBtn.addEventListener('click', () => {
-  sendQuickCoachPrompt(
-    'Sửa câu vừa rồi',
-    'Stay in strict TUTOR mode for the rest of this session. Pause the topic now and coach my previous sentence: briefly explain the ONE most important grammar, word-choice, or clearly heard pronunciation mistake in short Vietnamese, say a short target chunk (2–5 words if I am struggling, 6–9 words if comfortable) slowly, and invite me to repeat it. Do NOT ask a new topic question.',
-  );
+  const prompts = buildQuickCoachPrompts(activeSessionLang);
+  sendQuickCoachPrompt('Sửa câu vừa rồi', prompts.fix);
 });
 
 qaViBtn.addEventListener('click', () => {
-  sendQuickCoachPrompt(
-    'Giải thích tiếng Việt',
-    'Stay in strict TUTOR mode. Briefly explain what you just said or corrected in simple Vietnamese, give ONE short English chunk (2–6 words) slowly for me to repeat, and stop to wait.',
-  );
+  const prompts = buildQuickCoachPrompts(activeSessionLang);
+  sendQuickCoachPrompt('Giải thích tiếng Việt', prompts.vi);
 });
 
 startStopBtn.addEventListener('click', () => {
@@ -1418,7 +1556,7 @@ tabLogs.addEventListener('click', () => {
 copyBtn.addEventListener('click', async () => {
   const lines = [
     '=== Gia sư ngoại ngữ AI (Bước 2 · GitHub Pages) ===',
-    `Model: ${MODEL_NAME} · Kết nối trực tiếp WebSocket · Mic ${sampleRates.inRate || 0}Hz · Loa ${sampleRates.outRate || 0}Hz`,
+    `Ngôn ngữ: ${LANG_META[activeSessionLang].name} · Model: ${MODEL_NAME} · Kết nối trực tiếp WebSocket · Mic ${sampleRates.inRate || 0}Hz · Loa ${sampleRates.outRate || 0}Hz`,
     `Trình độ phiên: ${activeSessionLevel} · VAD: ${END_OF_SPEECH_SENSITIVITY} · silenceDurationMs=${activeSessionSilenceMs}ms (cài đặt hiện tại: ${getSelectedSilenceMs()}ms)`,
     '',
     '--- Hội thoại ---',
@@ -1495,4 +1633,5 @@ window.addEventListener('beforeunload', () => {
 });
 
 loadChecklist();
+updateRecentLangTags();
 setStatus('idle');
